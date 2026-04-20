@@ -40,7 +40,7 @@ class AnomalyResult:
 
 
 class GrossMarginAnalyzer:
-    def __init__(self, std_multiplier: float = 1.5):
+    def __init__(self, std_multiplier: float = 2.0):
         self.std_multiplier = std_multiplier
         self.data: List[MonthlyData] = []
         self._data_by_month: Dict[str, MonthlyData] = {}
@@ -343,33 +343,60 @@ class GrossMarginAnalyzer:
 
         max_score = max(revenue_driver_score, cost_driver_score, product_mix_score)
         
-        if max_score == 0:
-            if abs(revenue_change_pct) > abs(cost_change_pct):
+        if is_decline:
+            if max_score == 0:
+                if abs(revenue_change_pct) > abs(cost_change_pct):
+                    attribution["primary_cause"] = "收入端变化"
+                    attribution["cause_detail"] = "收入变化幅度大于成本变化幅度"
+                else:
+                    attribution["primary_cause"] = "成本端变化"
+                    attribution["cause_detail"] = "成本变化幅度大于收入变化幅度"
+            elif product_mix_score == max_score and product_mix_score >= revenue_driver_score and product_mix_score >= cost_driver_score:
+                attribution["primary_cause"] = "产品结构变化"
+                attribution["cause_detail"] = "高毛利产品占比显著变化"
+            elif revenue_driver_score == max_score and revenue_driver_score >= cost_driver_score:
                 attribution["primary_cause"] = "收入端变化"
-                attribution["cause_detail"] = "收入变化幅度大于成本变化幅度"
-            else:
+                if "price_decline" in attribution["details"]:
+                    attribution["cause_detail"] = "单价下跌是主要因素"
+                else:
+                    attribution["cause_detail"] = "收入显著下降"
+            elif cost_driver_score == max_score:
                 attribution["primary_cause"] = "成本端变化"
-                attribution["cause_detail"] = "成本变化幅度大于收入变化幅度"
-        elif product_mix_score == max_score and product_mix_score >= revenue_driver_score and product_mix_score >= cost_driver_score:
-            attribution["primary_cause"] = "产品结构变化"
-            attribution["cause_detail"] = "高毛利产品占比显著变化"
-        elif revenue_driver_score == max_score and revenue_driver_score >= cost_driver_score:
-            attribution["primary_cause"] = "收入端变化"
-            if "price_decline" in attribution["details"]:
-                attribution["cause_detail"] = "单价下跌是主要因素"
+                if "raw_material_increase" in attribution["details"]:
+                    attribution["cause_detail"] = "原材料涨价是主要因素"
+                elif "labor_increase" in attribution["details"]:
+                    attribution["cause_detail"] = "人工成本上升是主要因素"
+                else:
+                    attribution["cause_detail"] = "成本显著上升"
             else:
-                attribution["cause_detail"] = "收入显著下降"
-        elif cost_driver_score == max_score:
-            attribution["primary_cause"] = "成本端变化"
-            if "raw_material_increase" in attribution["details"]:
-                attribution["cause_detail"] = "原材料涨价是主要因素"
-            elif "labor_increase" in attribution["details"]:
-                attribution["cause_detail"] = "人工成本上升是主要因素"
-            else:
-                attribution["cause_detail"] = "成本显著上升"
+                attribution["primary_cause"] = "多因素共同影响"
+                attribution["cause_detail"] = "收入和成本端均有显著变化"
         else:
-            attribution["primary_cause"] = "多因素共同影响"
-            attribution["cause_detail"] = "收入和成本端均有显著变化"
+            if max_score == 0:
+                if abs(revenue_change_pct) > abs(cost_change_pct):
+                    attribution["primary_cause"] = "收入端变化"
+                    attribution["cause_detail"] = "收入变化幅度大于成本变化幅度"
+                else:
+                    attribution["primary_cause"] = "成本端变化"
+                    attribution["cause_detail"] = "成本变化幅度大于收入变化幅度"
+            elif product_mix_score == max_score and product_mix_score >= revenue_driver_score and product_mix_score >= cost_driver_score:
+                attribution["primary_cause"] = "产品结构变化"
+                attribution["cause_detail"] = "高毛利产品占比显著变化"
+            elif revenue_driver_score == max_score and revenue_driver_score >= cost_driver_score:
+                attribution["primary_cause"] = "收入端变化"
+                if "revenue_increase" in attribution["details"]:
+                    attribution["cause_detail"] = "收入增长是主要因素"
+                else:
+                    attribution["cause_detail"] = "收入显著增长"
+            elif cost_driver_score == max_score:
+                attribution["primary_cause"] = "成本端变化"
+                if "cost_decline" in attribution["details"]:
+                    attribution["cause_detail"] = "成本下降是主要因素"
+                else:
+                    attribution["cause_detail"] = "成本显著下降"
+            else:
+                attribution["primary_cause"] = "多因素共同影响"
+                attribution["cause_detail"] = "收入和成本端均有显著变化"
 
         return attribution
 
@@ -444,6 +471,7 @@ class GrossMarginAnalyzer:
             z_score = (current_data.gross_margin - adjusted_historical_mean) / historical_std if historical_std > 0 else 0
             
             is_anomaly = False
+            min_absolute_deviation = 0.05
             
             if historical_std > 0.002:
                 is_z_anomaly = abs(z_score) > self.std_multiplier
@@ -451,14 +479,9 @@ class GrossMarginAnalyzer:
                 if q1 != q3:
                     is_iqr_anomaly = current_data.gross_margin < lower_bound * seasonal_factor or current_data.gross_margin > upper_bound * seasonal_factor
                 
-                is_anomaly = is_z_anomaly or is_iqr_anomaly
-            
-            if not is_anomaly and seasonal_mean is not None:
-                historical_deviation_pct = abs(current_data.gross_margin - historical_mean) / historical_mean if historical_mean > 0 else 0
-                seasonal_deviation_pct = abs(current_data.gross_margin - seasonal_mean) / seasonal_mean if seasonal_mean > 0 else 0
+                is_absolute_anomaly = deviation_from_historical > min_absolute_deviation
                 
-                if historical_deviation_pct > 0.20 and seasonal_deviation_pct > 0.15:
-                    is_anomaly = True
+                is_anomaly = is_z_anomaly and is_iqr_anomaly and is_absolute_anomaly
             
             anomaly_type = "normal"
             if is_anomaly:

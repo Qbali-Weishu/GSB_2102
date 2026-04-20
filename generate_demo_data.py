@@ -78,20 +78,13 @@ class DemoDataGenerator:
         
         high_margin_mix = self.base_high_margin_mix + random.uniform(-0.02, 0.02)
         
-        gross_margin = self.base_gross_margin * (1 + random.uniform(-0.08, 0.08))
-        gross_margin = max(0.25, min(0.45, gross_margin))
+        base_cost_ratio = 1 - self.base_gross_margin
+        raw_material_cost = revenue * base_cost_ratio * (self.base_raw_material_ratio / base_cost_ratio) * (1 + random.uniform(-0.03, 0.03))
+        labor_cost = revenue * base_cost_ratio * (self.base_labor_ratio / base_cost_ratio) * (1 + random.uniform(-0.02, 0.02))
+        other_cost = revenue * base_cost_ratio * (0.05) * (1 + random.uniform(-0.05, 0.05))
         
-        total_cost = revenue * (1 - gross_margin)
-        
-        raw_material_ratio = self.base_raw_material_ratio / (1 - self.base_gross_margin)
-        labor_ratio = self.base_labor_ratio / (1 - self.base_gross_margin)
-        
-        raw_material_ratio *= (1 + random.uniform(-0.02, 0.02))
-        labor_ratio *= (1 + random.uniform(-0.015, 0.015))
-        
-        raw_material_cost = total_cost * raw_material_ratio
-        labor_cost = total_cost * labor_ratio
-        other_cost = total_cost - raw_material_cost - labor_cost
+        total_cost = raw_material_cost + labor_cost + other_cost
+        gross_margin = (revenue - total_cost) / revenue
         
         return FinancialData(
             month=month_name,
