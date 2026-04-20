@@ -78,29 +78,20 @@ class DemoDataGenerator:
         
         high_margin_mix = self.base_high_margin_mix + random.uniform(-0.02, 0.02)
         
-        raw_material_ratio = self.base_raw_material_ratio * (1 + random.uniform(-0.02, 0.02))
-        labor_ratio = self.base_labor_ratio * (1 + random.uniform(-0.015, 0.015))
-        other_ratio = 1.0 - self.base_gross_margin - raw_material_ratio - labor_ratio
-        other_ratio = max(0.05, other_ratio)
+        gross_margin = self.base_gross_margin * (1 + random.uniform(-0.08, 0.08))
+        gross_margin = max(0.25, min(0.45, gross_margin))
         
-        raw_material_cost = revenue * raw_material_ratio
-        labor_cost = revenue * labor_ratio
-        other_cost = revenue * other_ratio * (1 + random.uniform(-0.02, 0.02))
-        
-        total_cost = raw_material_cost + labor_cost + other_cost
-        gross_margin = (revenue - total_cost) / revenue
-        
-        gross_margin = max(0.32, min(0.50, gross_margin))
         total_cost = revenue * (1 - gross_margin)
         
+        raw_material_ratio = self.base_raw_material_ratio / (1 - self.base_gross_margin)
+        labor_ratio = self.base_labor_ratio / (1 - self.base_gross_margin)
+        
+        raw_material_ratio *= (1 + random.uniform(-0.02, 0.02))
+        labor_ratio *= (1 + random.uniform(-0.015, 0.015))
+        
+        raw_material_cost = total_cost * raw_material_ratio
+        labor_cost = total_cost * labor_ratio
         other_cost = total_cost - raw_material_cost - labor_cost
-        if other_cost < 0:
-            adjustment = -other_cost + 1000
-            raw_material_cost -= adjustment * 0.6
-            labor_cost -= adjustment * 0.4
-            other_cost = 1000
-            total_cost = raw_material_cost + labor_cost + other_cost
-            gross_margin = (revenue - total_cost) / revenue
         
         return FinancialData(
             month=month_name,
@@ -128,14 +119,14 @@ class DemoDataGenerator:
         
         high_margin_mix = baseline.product_mix_high_margin
         
-        raw_material_ratio = self.base_raw_material_ratio
-        labor_ratio = self.base_labor_ratio
-        raw_material_cost = revenue * raw_material_ratio
-        labor_cost = revenue * labor_ratio
-        
         gross_margin = 0.18
         total_cost = revenue * (1 - gross_margin)
         
+        cost_ratio_raw = self.base_raw_material_ratio / (1 - self.base_gross_margin)
+        cost_ratio_labor = self.base_labor_ratio / (1 - self.base_gross_margin)
+        
+        raw_material_cost = total_cost * cost_ratio_raw
+        labor_cost = total_cost * cost_ratio_labor
         other_cost = total_cost - raw_material_cost - labor_cost
         
         return FinancialData(
@@ -163,21 +154,22 @@ class DemoDataGenerator:
         units_sold = baseline.units_sold
         high_margin_mix = baseline.product_mix_high_margin
         
-        raw_material_cost = baseline.raw_material_cost * 1.50
-        labor_cost = baseline.labor_cost * 1.20
-        
         gross_margin = 0.16
         total_cost = revenue * (1 - gross_margin)
         
-        other_cost = total_cost - raw_material_cost - labor_cost
+        base_cost_ratio_raw = self.base_raw_material_ratio / (1 - self.base_gross_margin)
+        base_cost_ratio_labor = self.base_labor_ratio / (1 - self.base_gross_margin)
         
-        if other_cost < 0:
-            adjustment = -other_cost + 5000
-            raw_material_cost -= adjustment * 0.7
-            labor_cost -= adjustment * 0.3
-            other_cost = 5000
-            total_cost = raw_material_cost + labor_cost + other_cost
-            gross_margin = (revenue - total_cost) / revenue
+        raw_material_cost = total_cost * base_cost_ratio_raw * 1.50
+        labor_cost = total_cost * base_cost_ratio_labor * 1.20
+        
+        if raw_material_cost + labor_cost > total_cost:
+            total_ratio = 1.50 * base_cost_ratio_raw + 1.20 * base_cost_ratio_labor
+            scale_factor = 1.0 / total_ratio
+            raw_material_cost = total_cost * base_cost_ratio_raw * 1.50 * scale_factor
+            labor_cost = total_cost * base_cost_ratio_labor * 1.20 * scale_factor
+        
+        other_cost = total_cost - raw_material_cost - labor_cost
         
         return FinancialData(
             month=month_name,
@@ -199,19 +191,26 @@ class DemoDataGenerator:
         
         baseline = self._generate_normal_month(month_num, previous_data)
         
-        revenue = baseline.revenue * 0.98
-        avg_price = baseline.avg_price * 0.97
+        revenue = baseline.revenue * (1 + random.uniform(-0.01, 0.01))
+        avg_price = baseline.avg_price * (1 + random.uniform(-0.01, 0.01))
         units_sold = revenue / avg_price
         
         high_margin_mix = 0.12
         
-        raw_material_cost = baseline.raw_material_cost * 0.95
-        labor_cost = baseline.labor_cost * 0.98
-        
         gross_margin = 0.17
         total_cost = revenue * (1 - gross_margin)
         
+        raw_material_cost = baseline.raw_material_cost * (1 + random.uniform(-0.02, 0.02))
+        labor_cost = baseline.labor_cost * (1 + random.uniform(-0.02, 0.02))
         other_cost = total_cost - raw_material_cost - labor_cost
+        
+        if other_cost < 0:
+            adjustment = -other_cost + 1000
+            raw_material_cost -= adjustment * 0.6
+            labor_cost -= adjustment * 0.4
+            other_cost = 1000
+            total_cost = raw_material_cost + labor_cost + other_cost
+            gross_margin = (revenue - total_cost) / revenue
         
         return FinancialData(
             month=month_name,

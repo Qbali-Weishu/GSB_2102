@@ -572,9 +572,11 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog='''
 示例用法:
-  python gross_margin_analyzer.py --csv data.csv
-  python gross_margin_analyzer.py --json data.json --output report.json
-  python gross_margin_analyzer.py --csv data.csv --std 2.0
+  python gross_margin_analyzer.py --input data.csv
+  python gross_margin_analyzer.py --input data.json --output report.json
+  python gross_margin_analyzer.py --input data.csv --std 2.0
+  python gross_margin_analyzer.py --csv data.csv (旧用法, 仍支持)
+  python gross_margin_analyzer.py --json data.json (旧用法, 仍支持)
 
 分析方法:
   1. 滚动历史基线: 仅使用当前月份之前的历史数据（不包含当前月和未来数据）
@@ -601,6 +603,7 @@ def main():
         '''
     )
     
+    parser.add_argument('--input', type=str, help='数据文件路径 (支持.csv或.json格式)')
     parser.add_argument('--csv', type=str, help='CSV格式数据文件路径')
     parser.add_argument('--json', type=str, help='JSON格式数据文件路径')
     parser.add_argument('--std', type=float, default=1.5, help='异常检测标准差倍数 (默认: 1.5)')
@@ -609,12 +612,21 @@ def main():
     
     args = parser.parse_args()
     
-    if not args.csv and not args.json:
-        parser.error('必须提供 --csv 或 --json 参数指定数据文件')
+    if not args.input and not args.csv and not args.json:
+        parser.error('必须提供 --input, --csv 或 --json 参数指定数据文件')
     
     analyzer = GrossMarginAnalyzer(std_multiplier=args.std)
     
-    if args.csv:
+    if args.input:
+        if args.input.lower().endswith('.csv'):
+            analyzer.load_data_from_csv(args.input)
+        elif args.input.lower().endswith('.json'):
+            analyzer.load_data_from_json(args.input)
+        else:
+            print(f"错误: 无法识别的文件格式 '{args.input}'", file=sys.stderr)
+            print("请使用 .csv 或 .json 扩展名的文件", file=sys.stderr)
+            sys.exit(1)
+    elif args.csv:
         analyzer.load_data_from_csv(args.csv)
     else:
         analyzer.load_data_from_json(args.json)
