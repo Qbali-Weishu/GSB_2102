@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import csv
 import json
+import math
 import random
 from dataclasses import dataclass, asdict
 from typing import List, Dict, Any
@@ -17,6 +18,7 @@ class FinancialData:
     product_mix_high_margin: float
     raw_material_cost: float
     labor_cost: float
+    other_cost: float
     anomaly_type: str = "normal"
     anomaly_description: str = ""
 
@@ -33,11 +35,27 @@ class DemoDataGenerator:
         self.base_high_margin_mix = 0.40
         self.base_raw_material_ratio = 0.45
         self.base_labor_ratio = 0.20
+        self.base_other_ratio = 1.0 - self.base_gross_margin - self.base_raw_material_ratio - self.base_labor_ratio
+        
+        self.seasonal_pattern = {
+            1: 0.95,
+            2: 0.90,
+            3: 1.00,
+            4: 1.05,
+            5: 1.10,
+            6: 1.15,
+            7: 1.20,
+            8: 1.25,
+            9: 1.10,
+            10: 1.05,
+            11: 1.00,
+            12: 0.95,
+        }
         
         self.anomaly_months = {
-            8: "revenue_decline",
-            15: "cost_increase",
-            20: "product_mix_shift"
+            13: "revenue_decline",
+            18: "cost_increase",
+            22: "product_mix_shift"
         }
 
     def _generate_month_name(self, month_num: int) -> str:
@@ -45,26 +63,44 @@ class DemoDataGenerator:
         month = ((month_num - 1) % 12) + 1
         return f"{year}-{month:02d}"
 
+    def _get_month_of_year(self, month_num: int) -> int:
+        return ((month_num - 1) % 12) + 1
+
     def _generate_normal_month(self, month_num: int, previous_data: Dict[int, FinancialData]) -> FinancialData:
         month_name = self._generate_month_name(month_num)
+        month_of_year = self._get_month_of_year(month_num)
         
-        seasonal_factor = 1.0 + 0.1 * math.sin(math.pi * (month_num - 1) / 6)
+        seasonal_factor = self.seasonal_pattern[month_of_year]
         
-        revenue = self.base_revenue * seasonal_factor * (1 + random.uniform(-0.05, 0.05))
-        avg_price = self.base_avg_price * (1 + random.uniform(-0.02, 0.02))
+        revenue = self.base_revenue * seasonal_factor * (1 + random.uniform(-0.03, 0.03))
+        avg_price = self.base_avg_price * (1 + random.uniform(-0.015, 0.015))
         units_sold = revenue / avg_price
         
-        high_margin_mix = self.base_high_margin_mix + random.uniform(-0.03, 0.03)
+        high_margin_mix = self.base_high_margin_mix + random.uniform(-0.02, 0.02)
         
-        raw_material_ratio = self.base_raw_material_ratio * (1 + random.uniform(-0.03, 0.03))
-        labor_ratio = self.base_labor_ratio * (1 + random.uniform(-0.02, 0.02))
+        raw_material_ratio = self.base_raw_material_ratio * (1 + random.uniform(-0.02, 0.02))
+        labor_ratio = self.base_labor_ratio * (1 + random.uniform(-0.015, 0.015))
+        other_ratio = 1.0 - self.base_gross_margin - raw_material_ratio - labor_ratio
+        other_ratio = max(0.05, other_ratio)
         
         raw_material_cost = revenue * raw_material_ratio
         labor_cost = revenue * labor_ratio
-        other_cost = revenue * (1 - self.base_gross_margin - raw_material_ratio - labor_ratio) * (1 + random.uniform(-0.05, 0.05))
+        other_cost = revenue * other_ratio * (1 + random.uniform(-0.02, 0.02))
         
         total_cost = raw_material_cost + labor_cost + other_cost
         gross_margin = (revenue - total_cost) / revenue
+        
+        gross_margin = max(0.32, min(0.50, gross_margin))
+        total_cost = revenue * (1 - gross_margin)
+        
+        other_cost = total_cost - raw_material_cost - labor_cost
+        if other_cost < 0:
+            adjustment = -other_cost + 1000
+            raw_material_cost -= adjustment * 0.6
+            labor_cost -= adjustment * 0.4
+            other_cost = 1000
+            total_cost = raw_material_cost + labor_cost + other_cost
+            gross_margin = (revenue - total_cost) / revenue
         
         return FinancialData(
             month=month_name,
@@ -76,6 +112,7 @@ class DemoDataGenerator:
             product_mix_high_margin=high_margin_mix,
             raw_material_cost=raw_material_cost,
             labor_cost=labor_cost,
+            other_cost=other_cost,
             anomaly_type="normal",
             anomaly_description=""
         )
@@ -85,18 +122,21 @@ class DemoDataGenerator:
         
         baseline = self._generate_normal_month(month_num, previous_data)
         
-        avg_price = baseline.avg_price * 0.85
-        units_sold = baseline.units_sold * 1.02
+        avg_price = baseline.avg_price * 0.75
+        units_sold = baseline.units_sold * 1.05
         revenue = avg_price * units_sold
         
         high_margin_mix = baseline.product_mix_high_margin
         
-        raw_material_cost = baseline.raw_material_cost * 0.95
-        labor_cost = baseline.labor_cost * 0.95
+        raw_material_ratio = self.base_raw_material_ratio
+        labor_ratio = self.base_labor_ratio
+        raw_material_cost = revenue * raw_material_ratio
+        labor_cost = revenue * labor_ratio
         
-        gross_margin = 0.23
-        
+        gross_margin = 0.18
         total_cost = revenue * (1 - gross_margin)
+        
+        other_cost = total_cost - raw_material_cost - labor_cost
         
         return FinancialData(
             month=month_name,
@@ -108,8 +148,9 @@ class DemoDataGenerator:
             product_mix_high_margin=high_margin_mix,
             raw_material_cost=raw_material_cost,
             labor_cost=labor_cost,
+            other_cost=other_cost,
             anomaly_type="revenue_decline",
-            anomaly_description="收入下降导致毛利率异常：平均单价下跌15%，对毛利率产生负面影响"
+            anomaly_description="收入下降导致毛利率异常：平均单价下跌25%，对毛利率产生负面影响"
         )
 
     def _generate_cost_increase_anomaly(self, month_num: int, previous_data: Dict[int, FinancialData]) -> FinancialData:
@@ -122,12 +163,21 @@ class DemoDataGenerator:
         units_sold = baseline.units_sold
         high_margin_mix = baseline.product_mix_high_margin
         
-        raw_material_cost = baseline.raw_material_cost * 1.40
-        labor_cost = baseline.labor_cost * 1.15
+        raw_material_cost = baseline.raw_material_cost * 1.50
+        labor_cost = baseline.labor_cost * 1.20
         
-        gross_margin = 0.21
-        
+        gross_margin = 0.16
         total_cost = revenue * (1 - gross_margin)
+        
+        other_cost = total_cost - raw_material_cost - labor_cost
+        
+        if other_cost < 0:
+            adjustment = -other_cost + 5000
+            raw_material_cost -= adjustment * 0.7
+            labor_cost -= adjustment * 0.3
+            other_cost = 5000
+            total_cost = raw_material_cost + labor_cost + other_cost
+            gross_margin = (revenue - total_cost) / revenue
         
         return FinancialData(
             month=month_name,
@@ -139,8 +189,9 @@ class DemoDataGenerator:
             product_mix_high_margin=high_margin_mix,
             raw_material_cost=raw_material_cost,
             labor_cost=labor_cost,
+            other_cost=other_cost,
             anomaly_type="cost_increase",
-            anomaly_description="成本上升导致毛利率异常：原材料成本上涨40%，是主要影响因素"
+            anomaly_description="成本上升导致毛利率异常：原材料成本上涨50%，是主要影响因素"
         )
 
     def _generate_product_mix_shift_anomaly(self, month_num: int, previous_data: Dict[int, FinancialData]) -> FinancialData:
@@ -148,18 +199,19 @@ class DemoDataGenerator:
         
         baseline = self._generate_normal_month(month_num, previous_data)
         
-        revenue = baseline.revenue * 1.01
-        avg_price = baseline.avg_price * 1.00
+        revenue = baseline.revenue * 0.98
+        avg_price = baseline.avg_price * 0.97
         units_sold = revenue / avg_price
         
-        high_margin_mix = 0.10
+        high_margin_mix = 0.12
         
-        raw_material_cost = baseline.raw_material_cost * 1.02
-        labor_cost = baseline.labor_cost * 1.01
+        raw_material_cost = baseline.raw_material_cost * 0.95
+        labor_cost = baseline.labor_cost * 0.98
         
-        gross_margin = 0.22
-        
+        gross_margin = 0.17
         total_cost = revenue * (1 - gross_margin)
+        
+        other_cost = total_cost - raw_material_cost - labor_cost
         
         return FinancialData(
             month=month_name,
@@ -171,8 +223,9 @@ class DemoDataGenerator:
             product_mix_high_margin=high_margin_mix,
             raw_material_cost=raw_material_cost,
             labor_cost=labor_cost,
+            other_cost=other_cost,
             anomaly_type="product_mix_shift",
-            anomaly_description="产品结构变化导致毛利率异常：高毛利产品占比下降75%，整体毛利率被拉低"
+            anomaly_description="产品结构变化导致毛利率异常：高毛利产品占比从40%降至12%，整体毛利率被拉低"
         )
 
     def generate_24_months_data(self) -> List[FinancialData]:
@@ -190,28 +243,41 @@ class DemoDataGenerator:
             else:
                 data[month_num] = self._generate_normal_month(month_num, data)
         
+        for month_num in data:
+            d = data[month_num]
+            calculated_cost = d.raw_material_cost + d.labor_cost + d.other_cost
+            if abs(calculated_cost - d.cost) > 1:
+                print(f"警告: 月份 {d.month} 成本不匹配!")
+                print(f"  总成本: {d.cost:.2f}")
+                print(f"  原材料+人工+其他: {calculated_cost:.2f}")
+                print(f"  差值: {calculated_cost - d.cost:.2f}")
+        
         return [data[month_num] for month_num in range(1, 25)]
 
     def save_to_csv(self, data: List[FinancialData], filepath: str, include_anomaly_info: bool = False):
         fieldnames = [
             'month', 'revenue', 'cost', 'gross_margin',
             'avg_price', 'units_sold', 'product_mix_high_margin',
-            'raw_material_cost', 'labor_cost'
+            'raw_material_cost', 'labor_cost', 'other_cost'
         ]
         
         if include_anomaly_info:
             fieldnames.extend(['anomaly_type', 'anomaly_description'])
         
-        with open(filepath, 'w', encoding='utf-8', newline='') as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-            writer.writeheader()
-            
-            for row in data:
-                row_dict = asdict(row)
-                if not include_anomaly_info:
-                    row_dict.pop('anomaly_type', None)
-                    row_dict.pop('anomaly_description', None)
-                writer.writerow(row_dict)
+        try:
+            with open(filepath, 'w', encoding='utf-8', newline='') as f:
+                writer = csv.DictWriter(f, fieldnames=fieldnames)
+                writer.writeheader()
+                
+                for row in data:
+                    row_dict = asdict(row)
+                    if not include_anomaly_info:
+                        row_dict.pop('anomaly_type', None)
+                        row_dict.pop('anomaly_description', None)
+                    writer.writerow(row_dict)
+        except IOError as e:
+            print(f"错误: 无法写入文件 '{filepath}': {e}")
+            raise
 
     def save_to_json(self, data: List[FinancialData], filepath: str, include_anomaly_info: bool = False):
         json_data = []
@@ -222,8 +288,12 @@ class DemoDataGenerator:
                 row_dict.pop('anomaly_description', None)
             json_data.append(row_dict)
         
-        with open(filepath, 'w', encoding='utf-8') as f:
-            json.dump(json_data, f, ensure_ascii=False, indent=2)
+        try:
+            with open(filepath, 'w', encoding='utf-8') as f:
+                json.dump(json_data, f, ensure_ascii=False, indent=2)
+        except IOError as e:
+            print(f"错误: 无法写入文件 '{filepath}': {e}")
+            raise
 
     def get_anomaly_info(self) -> Dict[int, Dict[str, str]]:
         anomaly_info = {}
@@ -248,9 +318,6 @@ class DemoDataGenerator:
         return anomaly_info
 
 
-import math
-
-
 def main():
     print("=" * 80)
     print("Demo数据生成器")
@@ -260,6 +327,14 @@ def main():
     
     print("\n生成24个月的模拟财务数据...")
     data = generator.generate_24_months_data()
+    
+    print("\n验证数据一致性...")
+    for d in data:
+        calculated_cost = d.raw_material_cost + d.labor_cost + d.other_cost
+        if abs(calculated_cost - d.cost) > 0.01:
+            print(f"  警告: {d.month} 成本不匹配!")
+        else:
+            print(f"  {d.month}: 成本验证通过 (原材料+人工+其他 = 总成本)")
     
     print("\n保存数据到文件...")
     generator.save_to_csv(data, 'financial_data.csv', include_anomaly_info=False)
